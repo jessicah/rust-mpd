@@ -31,10 +31,8 @@ use crate::error::{Error, ParseError};
 use crate::proto::Proto;
 
 use std::fmt;
-use std::io::{Read, Write};
 use std::mem::forget;
 use std::str::FromStr;
-use std::net::TcpStream;
 
 /// Subsystems for `idle` command
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]

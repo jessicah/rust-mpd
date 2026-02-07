@@ -6,7 +6,7 @@ use crate::error::{Error, ParseError, ProtoError, Result};
 use crate::reply::Reply;
 
 use std::fmt;
-use std::io::{self, Lines, Read, Write};
+use std::io::{self, BufRead, Lines, Read, Write};
 use std::result::Result as StdResult;
 use std::str::FromStr;
 
@@ -94,7 +94,7 @@ where I: Iterator<Item = io::Result<String>>
 pub trait Proto {
     fn read_bytes(&mut self, bytes: usize) -> Result<Vec<u8>>;
     fn read_line(&mut self) -> Result<String>;
-    fn read_pairs(&mut self) -> Pairs<Lines<Vec<u8>>>;
+    fn read_pairs(&mut self) -> Pairs<std::slice::Iter<String>>;
 
     fn run_command<I>(&mut self, command: &str, arguments: I) -> Result<()>
     where I: ToArguments;

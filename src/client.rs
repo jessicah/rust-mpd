@@ -661,8 +661,18 @@ impl Proto for Client {
         Ok(str)
     }
 
-    fn read_pairs(&mut self) -> Pairs<Lines<Vec<u8>>> {
-        Pairs((&mut self.reader).lines())
+    fn read_pairs(&mut self) -> Pairs<std::slice::Iter<String>> {
+		/*let mut writer: Vec<u8> = vec![];
+
+		std::io::copy(&mut self.reader, &mut writer);
+
+		let lines: Vec<Result<String, io::Error>> = writer.lines().collect();
+
+        Pairs(lines)*/
+
+		let lines: Vec<String> = vec![];
+
+		Pairs(lines.iter())
     }
 
     fn read_pair(&mut self) -> Result<(String, String)> {
