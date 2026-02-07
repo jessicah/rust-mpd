@@ -4,8 +4,6 @@
 //!
 //! [proto]: http://www.musicpd.org/doc/protocol/
 
-use bufstream::BufStream;
-
 use crate::convert::*;
 use crate::error::{Error, ParseError, ProtoError, Result};
 use crate::message::{Channel, Message};
@@ -23,42 +21,35 @@ use crate::version::Version;
 
 use std::collections::HashMap;
 use std::convert::From;
-use std::io::{BufRead, Lines, Read, Write};
+use std::io::{BufRead, BufReader, BufWriter, Lines, Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 
 // Client {{{
 
 /// Client connection
 #[derive(Debug)]
-pub struct Client<S = TcpStream>
-where S: Read + Write
+pub struct Client
 {
-    socket: BufStream<S>,
+    reader: BufReader<TcpStream>,
+	writer: BufWriter<TcpStream>,
+
     /// MPD protocol version
     pub version: Version,
 }
 
-impl Default for Client<TcpStream> {
-    fn default() -> Client<TcpStream> {
-        Client::<TcpStream>::connect("127.0.0.1:6600").unwrap()
-    }
-}
+impl Client {
 
-impl Client<TcpStream> {
-    /// Connect client to some IP address
-    pub fn connect<A: ToSocketAddrs>(addr: A) -> Result<Client<TcpStream>> {
+	pub fn connect<A: ToSocketAddrs>(addr: A) -> Result<Client> {
         TcpStream::connect(addr).map_err(Error::Io).and_then(Client::new)
     }
-}
-
-impl<S: Read + Write> Client<S> {
     // Constructors {{{
     /// Create client from some arbitrary pre-connected socket
-    pub fn new(socket: S) -> Result<Client<S>> {
-        let mut socket = BufStream::new(socket);
+    pub fn new(stream: TcpStream) -> Result<Client> {
+		let mut reader = BufReader::new(stream.try_clone()?);
+		let writer = BufWriter::new(stream.try_clone()?);
 
         let mut banner = String::new();
-        socket.read_line(&mut banner)?;
+        reader.read_line(&mut banner)?;
 
         if !banner.starts_with("OK MPD ") {
             return Err(From::from(ProtoError::BadBanner));
@@ -66,7 +57,7 @@ impl<S: Read + Write> Client<S> {
 
         let version = banner[7..].trim().parse::<Version>()?;
 
-        Ok(Client { socket, version })
+        Ok(Client { reader, writer, version })
     }
     // }}}
 
@@ -149,7 +140,6 @@ impl<S: Read + Write> Client<S> {
     }
 
     /// Switch to a next song in queue
-    #[cfg_attr(feature = "cargo-clippy", allow(clippy::should_implement_trait))]
     pub fn next(&mut self) -> Result<()> {
         self.run_command("next", ()).and_then(|_| self.expect_ok())
     }
@@ -645,20 +635,24 @@ impl<S: Read + Write> Client<S> {
     // }}}
 }
 
-// Helper methods {{{
-impl<S: Read + Write> Proto for Client<S> {
-    type Stream = S;
+impl Default for Client {
+    fn default() -> Client {
+        Client::connect("127.0.0.1:6600").unwrap()
+    }
+}
 
+// Helper methods {{{
+impl Proto for Client {
     fn read_bytes(&mut self, bytes: usize) -> Result<Vec<u8>> {
         let mut buf = Vec::with_capacity(bytes);
-        let mut chunk = (&mut self.socket).take(bytes as u64);
+        let mut chunk = (&mut self.reader).take(bytes as u64);
         chunk.read_to_end(&mut buf)?;
         Ok(buf)
     }
 
     fn read_line(&mut self) -> Result<String> {
         let mut buf = Vec::new();
-        self.socket.read_until(b'\n', &mut buf)?;
+        self.reader.read_until(b'\n', &mut buf)?;
         if buf.ends_with(&[b'\n']) {
             buf.pop();
         }
@@ -667,8 +661,8 @@ impl<S: Read + Write> Proto for Client<S> {
         Ok(str)
     }
 
-    fn read_pairs(&mut self) -> Pairs<Lines<&mut BufStream<S>>> {
-        Pairs((&mut self.socket).lines())
+    fn read_pairs(&mut self) -> Pairs<Lines<Vec<u8>>> {
+        Pairs((&mut self.reader).lines())
     }
 
     fn read_pair(&mut self) -> Result<(String, String)> {
@@ -681,11 +675,11 @@ impl<S: Read + Write> Proto for Client<S> {
 
     fn run_command<I>(&mut self, command: &str, arguments: I) -> Result<()>
     where I: ToArguments {
-        self.socket
+        self.writer
             .write_all(command.as_bytes())
-            .and_then(|_| arguments.to_arguments(&mut |arg| write!(self.socket, " {}", Quoted(arg))))
-            .and_then(|_| self.socket.write(&[0x0a]))
-            .and_then(|_| self.socket.flush())
+            .and_then(|_| arguments.to_arguments(&mut |arg| write!(self.writer, " {}", Quoted(arg))))
+            .and_then(|_| self.writer.write(&[0x0a]))
+            .and_then(|_| self.writer.flush())
             .map_err(From::from)
     }
 }

@@ -1,8 +1,6 @@
 // Hidden internal interface
 #![allow(missing_docs)]
 
-use bufstream::BufStream;
-
 use crate::convert::FromIter;
 use crate::error::{Error, ParseError, ProtoError, Result};
 use crate::reply::Reply;
@@ -94,11 +92,9 @@ where I: Iterator<Item = io::Result<String>>
 // Client inner communication methods {{{
 #[doc(hidden)]
 pub trait Proto {
-    type Stream: Read + Write;
-
     fn read_bytes(&mut self, bytes: usize) -> Result<Vec<u8>>;
     fn read_line(&mut self) -> Result<String>;
-    fn read_pairs(&mut self) -> Pairs<Lines<&mut BufStream<Self::Stream>>>;
+    fn read_pairs(&mut self) -> Pairs<Lines<Vec<u8>>>;
 
     fn run_command<I>(&mut self, command: &str, arguments: I) -> Result<()>
     where I: ToArguments;
@@ -115,7 +111,6 @@ pub trait Proto {
     fn read_struct<'a, T>(&'a mut self) -> Result<T>
     where
         T: 'a + FromIter,
-        Self::Stream: 'a,
     {
         FromIter::from_iter(self.read_pairs())
     }

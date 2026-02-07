@@ -34,6 +34,7 @@ use std::fmt;
 use std::io::{Read, Write};
 use std::mem::forget;
 use std::str::FromStr;
+use std::net::TcpStream;
 
 /// Subsystems for `idle` command
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -131,9 +132,9 @@ impl crate::proto::ToArguments for Subsystem {
 }
 
 /// "Idle" mode guard enforcing MPD asynchronous events protocol
-pub struct IdleGuard<'a, S: 'a + Read + Write>(&'a mut Client<S>);
+pub struct IdleGuard<'a>(&'a mut Client);
 
-impl<'a, S: 'a + Read + Write> IdleGuard<'a, S> {
+impl<'a> IdleGuard<'a> {
     /// Get list of subsystems with new events, interrupting idle mode in process
     pub fn get(self) -> Result<Vec<Subsystem>, Error> {
         let result = self.0.read_list("changed").and_then(|v| v.into_iter().map(|b| b.parse().map_err(From::from)).collect());
@@ -142,7 +143,7 @@ impl<'a, S: 'a + Read + Write> IdleGuard<'a, S> {
     }
 }
 
-impl<'a, S: 'a + Read + Write> Drop for IdleGuard<'a, S> {
+impl<'a> Drop for IdleGuard<'a> {
     fn drop(&mut self) {
         let _ = self.0.run_command("noidle", ()).map(|_| self.0.drain());
     }
@@ -152,9 +153,6 @@ impl<'a, S: 'a + Read + Write> Drop for IdleGuard<'a, S> {
 ///
 /// See module's documentation for details.
 pub trait Idle {
-    /// Stream type of a client
-    type Stream: Read + Write;
-
     /// Start listening for events from a set of subsystems
     ///
     /// If empty subsystems slice is given, wait for all event from any subsystem.
@@ -168,7 +166,7 @@ pub trait Idle {
     ///
     /// If the guard goes out of scope, wait lock is released as well, but all queued events
     /// will be silently ignored.
-    fn idle<'a>(&'a mut self, subsystems: &[Subsystem]) -> Result<IdleGuard<'a, Self::Stream>, Error>;
+    fn idle<'a>(&'a mut self, subsystems: &[Subsystem]) -> Result<IdleGuard<'a>, Error>;
 
     /// Wait for events from a set of subsystems and return list of affected subsystems
     ///
@@ -179,9 +177,8 @@ pub trait Idle {
     }
 }
 
-impl<S: Read + Write> Idle for Client<S> {
-    type Stream = S;
-    fn idle<'a>(&'a mut self, subsystems: &[Subsystem]) -> Result<IdleGuard<'a, S>, Error> {
+impl Idle for Client {
+    fn idle<'a>(&'a mut self, subsystems: &[Subsystem]) -> Result<IdleGuard<'a>, Error> {
         self.run_command("idle", subsystems)?;
         Ok(IdleGuard(self))
     }
